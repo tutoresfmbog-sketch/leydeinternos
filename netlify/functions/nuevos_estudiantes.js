@@ -28,6 +28,8 @@ async function consultarRecoleccion() {
       format: 'json',
       type: 'flat',
       rawOrLabel: 'label',
+      // Sin esto REDCap no entrega la fecha de envío (encuesta_timestamp)
+      exportSurveyFields: 'true',
       'forms[0]': 'encuesta',
       'forms[1]': 'revisin_paola',
       'forms[2]': 'revisin_vanessa',

@@ -57,7 +57,7 @@ function hoyColombia() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
 }
 
-function descargarCSV(lista: Nuevo[], defs: DefRevision[]) {
+function descargarCSV(lista: Nuevo[], defs: DefRevision[], prefijo = "nuevos_estudiantes") {
   // El apóstrofo evita que Excel interprete texto como fórmula
   const esc = (v: string) =>
     `"${v.replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
@@ -73,13 +73,14 @@ function descargarCSV(lista: Nuevo[], defs: DefRevision[]) {
     ]),
   ].map((f) => f.map(esc).join(";"));
 
-  const blob = new Blob(["﻿" + filas.join("\n")], {
+  // \uFEFF (BOM) para que Excel lea bien las tildes
+  const blob = new Blob(["\uFEFF" + filas.join("\n")], {
     type: "text/csv;charset=utf-8",
   });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `nuevos_estudiantes_${hoyColombia()}.csv`;
+  a.download = `${prefijo}_${hoyColombia()}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -108,7 +109,8 @@ export default function SeccionNuevosInternos({
   const [datos, setDatos] = useState<Respuesta | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
-  const [vista, setVista] = useState<Estado | "todos">("falta");
+  // Lista vacía = todos
+  const [vista, setVista] = useState<Estado[]>(["falta"]);
   const [intento, setIntento] = useState(0);
 
   const [abierto, setAbierto] = useState<Nuevo | null>(null);
@@ -117,6 +119,13 @@ export default function SeccionNuevosInternos({
   const [filtroRev, setFiltroRev] = useState<FiltroRevision>("todas");
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
   const [errorDetalle, setErrorDetalle] = useState("");
+
+  const alternarEstado = (estado: Estado) =>
+    setVista((actual) =>
+      actual.includes(estado)
+        ? actual.filter((x) => x !== estado)
+        : [...actual, estado]
+    );
 
   useEffect(() => {
     let vigente = true;
@@ -197,15 +206,15 @@ export default function SeccionNuevosInternos({
     return filtroRev === "tres" ? todas : !todas;
   };
 
-  const visibles = (vista === "todos" ? lista : lista.filter((e) => e.estado === vista))
-    .filter(pasaRevision)
-    .slice()
-    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  const porNombre = (a: Nuevo, b: Nuevo) => a.nombre.localeCompare(b.nombre, "es");
 
-  const pestanas: { v: Estado | "todos"; t: string; n: number }[] = [
-    ...ORDEN.map((e) => ({ v: e, t: ESTADOS[e].etiqueta, n: contar(e) })),
-    { v: "todos", t: "Todos", n: lista.length },
-  ];
+  const visibles = lista
+    .filter((e) => vista.length === 0 || vista.includes(e.estado))
+    .filter(pasaRevision)
+    .sort(porNombre);
+
+  // No depende de los filtros de pantalla
+  const faltantes = lista.filter((e) => e.estado !== "completo").sort(porNombre);
 
   return (
     <section
@@ -221,15 +230,26 @@ export default function SeccionNuevosInternos({
             Quiénes enviaron el formulario de recolección de datos en el rango elegido.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => descargarCSV(visibles, defs)}
-          disabled={cargando || visibles.length === 0}
-          className={`inline-flex h-10 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 ${foco}`}
-        >
-          <Download className="h-4 w-4" aria-hidden />
-          Exportar lista
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => descargarCSV(faltantes, defs, "faltantes")}
+            disabled={cargando || faltantes.length === 0}
+            className={`inline-flex h-10 items-center gap-2 rounded-lg bg-[#466b3f] px-3.5 text-sm font-medium text-white hover:bg-[#365331] disabled:cursor-not-allowed disabled:opacity-40 ${foco}`}
+          >
+            <Download className="h-4 w-4" aria-hidden />
+            Exportar todos los que faltan ({cargando ? "…" : faltantes.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => descargarCSV(visibles, defs)}
+            disabled={cargando || visibles.length === 0}
+            className={`inline-flex h-10 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 ${foco}`}
+          >
+            <Download className="h-4 w-4" aria-hidden />
+            Exportar lo que se ve ({cargando ? "…" : visibles.length})
+          </button>
+        </div>
       </div>
 
       <form
@@ -361,22 +381,30 @@ export default function SeccionNuevosInternos({
             </div>
           )}
 
-          <div role="group" aria-label="Filtrar por estado" className="flex flex-wrap gap-2">
-            {pestanas.map((p) => (
-              <button
-                key={p.v}
-                type="button"
-                aria-pressed={vista === p.v}
-                onClick={() => setVista(p.v)}
-                className={`rounded-lg border px-3 py-1.5 text-sm font-medium ${foco} ${
-                  vista === p.v
-                    ? "border-[#466b3f] bg-[#466b3f] text-white"
-                    : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
-                }`}
-              >
-                {p.t} ({p.n})
-              </button>
-            ))}
+          <div
+            role="group"
+            aria-label="Filtrar por estado (puedes elegir varios)"
+            className="flex flex-wrap gap-2"
+          >
+            {[...ORDEN, null].map((estado) => {
+              const activo = estado ? vista.includes(estado) : vista.length === 0;
+              return (
+                <button
+                  key={estado ?? "todos"}
+                  type="button"
+                  aria-pressed={activo}
+                  onClick={() => (estado ? alternarEstado(estado) : setVista([]))}
+                  className={`rounded-lg border px-3 py-1.5 text-sm font-medium ${foco} ${
+                    activo
+                      ? "border-[#466b3f] bg-[#466b3f] text-white"
+                      : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                  }`}
+                >
+                  {estado ? ESTADOS[estado].etiqueta : "Todos"} (
+                  {estado ? contar(estado) : lista.length})
+                </button>
+              );
+            })}
           </div>
 
           {visibles.length === 0 ? (

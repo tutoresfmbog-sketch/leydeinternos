@@ -286,66 +286,49 @@ function exportarCSV(estudiantes: Estudiante[]) {
   URL.revokeObjectURL(url);
 }
 
-// Convierte "AAAA-MM-DD" o "DD/MM/AAAA" a "AAAA-MM-DD"
-function fechaISO(valor: string): string | null {
-  const t = (valor || "").trim();
-  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
-  const dmy = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/.exec(t);
-  if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
-  return null;
-}
-
-function maximo(valores: (string | null)[]): string | null {
-  const v = valores.filter((x): x is string => !!x).sort();
-  return v.length ? v[v.length - 1] : null;
-}
-
-function generarJSON(estudiantes: Estudiante[], filtros: Filtros) {
-  const filas = estudiantes.map((e) => ({
-    documento: e.documento,
-    nombre: e.nombre,
-    ips: e.ips,
-    inicio_practica: e.inicio_practica,
-    fin_practica: e.fin_practica,
-    estado: ESTADOS[obtenerEstado(e)].etiqueta,
-    total_reportes: e.total_reportes,
-    meses_faltantes: e.meses_faltantes,
-    alertas: [...new Set(obtenerAlertas(e))],
-    ultimo_periodo_reportado: maximo(
-      e.historico.map((h) => (/^\d{4}-\d{2}$/.test(h.periodo) ? h.periodo : null))
-    ),
-    ultima_fecha_pago: maximo(e.historico.map((h) => fechaISO(h.fecha_pago))),
-  }));
-
-  const filtrosAplicados = Object.fromEntries(
-    Object.entries(filtros).filter(([, v]) => v && v !== "todos" && v !== "todas")
-  );
-
-  return {
-    generado: new Date().toISOString(),
-    total_estudiantes: filas.length,
-    filtros_aplicados: filtrosAplicados,
-    fecha_maxima_reporte: {
-      periodo: maximo(filas.map((f) => f.ultimo_periodo_reportado)),
-      fecha_pago: maximo(filas.map((f) => f.ultima_fecha_pago)),
+// Descarga una plantilla JSON vacía, solo con la estructura y el formato de cada campo.
+function descargarPlantillaJSON() {
+  const plantilla = {
+    generado: "AAAA-MM-DDTHH:mm:ss.sssZ",
+    total_estudiantes: 0,
+    filtros_aplicados: {
+      busqueda: "",
+      ips: "",
+      estado: "",
+      anio: "",
+      mes: "",
+      alerta: "",
     },
-    estudiantes: filas,
+    fecha_maxima_reporte: {
+      periodo: "AAAA-MM",
+      fecha_pago: "AAAA-MM-DD",
+    },
+    estudiantes: [
+      {
+        documento: "",
+        nombre: "",
+        ips: "",
+        inicio_practica: "",
+        fin_practica: "",
+        estado: "Al día | Pendiente | Con alertas",
+        total_reportes: 0,
+        meses_faltantes: ["AAAA-MM"],
+        alertas: [""],
+        ultimo_periodo_reportado: "AAAA-MM",
+        ultima_fecha_pago: "AAAA-MM-DD",
+      },
+    ],
   };
-}
 
-function exportarJSON(estudiantes: Estudiante[], filtros: Filtros) {
-  const datos = generarJSON(estudiantes, filtros);
-  const blob = new Blob([JSON.stringify(datos, null, 2)], {
+  const blob = new Blob([JSON.stringify(plantilla, null, 2)], {
     type: "application/json;charset=utf-8",
   });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `auditoria_internos_${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = "plantilla_auditoria_internos.json";
   a.click();
   URL.revokeObjectURL(url);
-  return datos;
 }
 
 // ==========================================
@@ -463,8 +446,6 @@ export default function DashboardInternosPage() {
 
   const [seleccionado, setSeleccionado] = useState<Estudiante | null>(null);
   const [soloAlertasHistorial, setSoloAlertasHistorial] = useState(false);
-
-  const [resumenJSON, setResumenJSON] = useState("");
 
   const [ultimaActualizacion, setUltimaActualizacion] = useState<Date | null>(
     null
@@ -974,28 +955,13 @@ export default function DashboardInternosPage() {
 
               <button
                 type="button"
-                onClick={() => {
-                  const r = exportarJSON(filtrados, filtros);
-                  const { periodo, fecha_pago } = r.fecha_maxima_reporte;
-                  setResumenJSON(
-                    `JSON generado con ${r.total_estudiantes} estudiantes. Último periodo reportado: ${
-                      periodo ? etiquetaPeriodo(periodo) : "sin reportes"
-                    }. Última fecha de pago: ${fecha_pago ?? "sin dato"}.`
-                  );
-                }}
-                disabled={filtrados.length === 0}
+                onClick={descargarPlantillaJSON}
                 className={boton}
               >
                 <Download className="h-4 w-4" aria-hidden />
-                Exportar JSON
+                Plantilla JSON
               </button>
             </div>
-
-            {resumenJSON && (
-              <p role="status" className="rounded-lg bg-[#e9f0e8] px-3 py-2 text-sm text-[#2f4a2b]">
-                {resumenJSON}
-              </p>
-            )}
 
             {filtrosAvanzados && (
               <div className="grid grid-cols-1 gap-4 border-t border-gray-100 pt-4 md:grid-cols-2 xl:grid-cols-4">

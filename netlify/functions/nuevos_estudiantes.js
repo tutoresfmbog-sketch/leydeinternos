@@ -154,7 +154,7 @@ const REVISIONES = [
   },
   {
     clave: 'sergio',
-    etiqueta: 'Revisión Sergio',
+    etiqueta: 'Revisión Ingeniería',
     corta: 'Sergio',
     completo: 'revisin_sergio_complete',
     campos: [
